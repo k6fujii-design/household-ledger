@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BottomNav } from "./components/BottomNav";
 import { api } from "./api/client";
 import type { AppSettings, Category, TicketInput, TicketTemplate, User } from "./types";
@@ -18,6 +18,7 @@ export type View = "home" | "tickets" | "create" | "detail" | "edit" | "summary"
 type AppHistoryState = {
   view: View;
   editId?: string | null;
+  fromSummary?: boolean;
 };
 
 const defaultSettings: AppSettings = { closing_day: 31 };
@@ -42,14 +43,17 @@ export default function App() {
   const [templates, setTemplates] = useState<TicketTemplate[]>([]);
   const [view, setViewState] = useState<View>(() => viewFromHash());
   const [editId, setEditId] = useState<string | null>(() => editIdFromHash());
+  const [fromSummary, setFromSummary] = useState(() => Boolean(window.history.state?.fromSummary));
+  const summaryScroll = useRef<number | null>(null);
   const [cloneDraft, setCloneDraft] = useState<TicketInput | null>(null);
   const [loading, setLoading] = useState(true);
 
-  function navigate(nextView: View, options: { replace?: boolean; editId?: string | null } = {}) {
+  function navigate(nextView: View, options: { replace?: boolean; editId?: string | null; fromSummary?: boolean } = {}) {
     const hasTicket = nextView === "edit" || nextView === "detail";
     const nextEditId = hasTicket ? options.editId || editId : null;
+    const nextFromSummary = Boolean(hasTicket && options.fromSummary);
     const url = hasTicket && nextEditId ? `#${nextView}-${nextEditId}` : `#${nextView}`;
-    const state: AppHistoryState = { view: nextView, editId: nextEditId };
+    const state: AppHistoryState = { view: nextView, editId: nextEditId, fromSummary: nextFromSummary };
     if (options.replace) {
       window.history.replaceState(state, "", url);
     } else {
@@ -57,6 +61,8 @@ export default function App() {
     }
     setViewState(nextView);
     setEditId(nextEditId);
+    setFromSummary(nextFromSummary);
+    if (nextView !== "summary" && !nextFromSummary) summaryScroll.current = null;
     if (nextView !== "create") setCloneDraft(null);
   }
 
@@ -96,11 +102,17 @@ export default function App() {
       const nextEditId = nextView === "edit" || nextView === "detail" ? state?.editId || editIdFromHash() : null;
       setViewState(nextView);
       setEditId(nextEditId);
+      setFromSummary(Boolean(state?.fromSummary));
       if (nextView !== "create") setCloneDraft(null);
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  useLayoutEffect(() => {
+    if (fromSummary) window.scrollTo(0, 0);
+    if (view === "summary" && summaryScroll.current !== null) window.scrollTo(0, summaryScroll.current);
+  }, [view, fromSummary]);
 
   useEffect(() => {
     loadSession();
@@ -110,11 +122,13 @@ export default function App() {
   if (!user) return <LoginPage onLogin={loadSession} />;
 
   const openEdit = (id: string) => {
-    navigate("edit", { editId: id });
+    navigate("edit", { editId: id, fromSummary });
   };
 
   const openDetail = (id: string) => {
-    navigate("detail", { editId: id });
+    const fromSummary = view === "summary";
+    if (fromSummary) summaryScroll.current = window.scrollY;
+    navigate("detail", { editId: id, fromSummary });
   };
 
   const cloneTicket = async (id: string) => {
@@ -154,9 +168,13 @@ export default function App() {
       {view === "home" && <HomePage users={users} categories={categories} settings={settings} setView={navigate} openDetail={openDetail} />}
       {view === "tickets" && <TicketListPage users={users} categories={categories} setView={navigate} openDetail={openDetail} />}
       {view === "create" && <TicketCreatePage users={users} categories={categories} templates={templates} draft={cloneDraft} setView={navigate} onDone={() => setCloneDraft(null)} />}
-      {view === "detail" && editId && <TicketDetailPage id={editId} users={users} categories={categories} onBack={() => navigate("tickets")} onEdit={openEdit} />}
-      {view === "edit" && editId && <TicketEditPage id={editId} users={users} categories={categories} templates={templates} setView={navigate} onClone={cloneTicket} />}
-      {view === "summary" && <SummaryPage users={users} categories={categories} settings={settings} />}
+      {view === "detail" && editId && <TicketDetailPage id={editId} users={users} categories={categories} onBack={() => fromSummary ? window.history.back() : navigate("tickets")} onEdit={openEdit} />}
+      {view === "edit" && editId && <TicketEditPage id={editId} users={users} categories={categories} templates={templates} setView={(nextView) => navigate(fromSummary && nextView === "tickets" ? "summary" : nextView)} onClone={cloneTicket} />}
+      {(view === "summary" || fromSummary) && (
+        <div hidden={view !== "summary"}>
+          <SummaryPage users={users} categories={categories} settings={settings} active={view === "summary"} openDetail={openDetail} />
+        </div>
+      )}
       {view === "calendar" && <CalendarPage users={users} categories={categories} openEdit={openEdit} openCreate={createTicketOnDate} />}
       {view === "history" && <HistoryPage openEdit={openEdit} />}
       {view === "settings" && <SettingsPage user={user} users={users} categories={categories} templates={templates} settings={settings} onSharedChange={loadShared} openEdit={openEdit} onLogout={() => { setUser(null); navigate("home", { replace: true }); }} />}

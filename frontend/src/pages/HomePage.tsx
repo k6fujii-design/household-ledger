@@ -5,7 +5,8 @@ import { api } from "../api/client";
 import { ShareBar } from "../components/ShareBar";
 import { StatusBadge } from "../components/StatusBadge";
 import { CategoryIcon, categoryForName } from "../components/CategoryIcon";
-import type { AppSettings, Category, Summary, Ticket, User } from "../types";
+import { TicketTags } from "../components/TicketTags";
+import type { AppSettings, Category, Summary, Tag, Ticket, User } from "../types";
 import type { View } from "../App";
 import { formatYen } from "../utils/display";
 import { addMonths, currentPeriod, monthLabel } from "../utils/period";
@@ -30,6 +31,8 @@ export function HomePage({
 }) {
   const [baseMonth, setBaseMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [tagError, setTagError] = useState(false);
   const [unpaidSummary, setUnpaidSummary] = useState<Summary | null>(null);
   const [touchStart, setTouchStart] = useState<TouchPoint | null>(null);
   const period = currentPeriod(settings.closing_day, baseMonth);
@@ -46,6 +49,10 @@ export function HomePage({
   useEffect(() => {
     load();
   }, [period.from, period.to]);
+
+  useEffect(() => {
+    api.tags().then(setTags).catch(() => setTagError(true));
+  }, []);
 
   const grouped = useMemo(() => {
     const rows: { date: string; total: number; tickets: Ticket[] }[] = [];
@@ -133,9 +140,14 @@ export function HomePage({
       </header>
 
       <section className="settlement-hero settlement-dashboard">
-        <div className={`settlement-status ${settlementState.className}`}>
-          <StatusIcon size={18} />
-          {settlementState.label}
+        <div className="settlement-dashboard-heading">
+          <div className={`settlement-status ${settlementState.className}`}>
+            <StatusIcon size={18} />
+            {settlementState.label}
+          </div>
+          <button className="ticket-list-link" onClick={() => setView("tickets")}>
+            チケット一覧<ChevronRight size={16} aria-hidden="true" />
+          </button>
         </div>
 
         <article className={`settlement-transfer-card ${hasSettlement ? "open" : "none"}`}>
@@ -172,6 +184,7 @@ export function HomePage({
       </section>
 
       <section className="timeline">
+        {tagError && tickets.some((ticket) => ticket.tag_ids?.length) && <div role="alert" className="muted">タグの取得に失敗しました。</div>}
         {grouped.map((group) => (
           <article key={group.date} className="timeline-day">
             <div className="timeline-date">
@@ -188,6 +201,7 @@ export function HomePage({
                       <span className="payer-chip">立替: {payerName(ticket)}</span>
                       <StatusBadge status={ticket.status} />
                     </span>
+                    <TicketTags tagIds={ticket.tag_ids} tags={tags} />
                   </div>
                   <b>{formatYen(ticket.amount)}</b>
                   <ShareBar users={users} ratioF={ticket.ratio_f} ratioO={ticket.ratio_o} amountF={ticket.share_f} amountO={ticket.share_o} compact percent />
@@ -198,8 +212,6 @@ export function HomePage({
         ))}
         {grouped.length === 0 && <div className="empty-state">この月のチケットはありません。</div>}
       </section>
-
-      <button className="ticket-list-link" onClick={() => setView("tickets")}>チケット一覧を見る</button>
     </main>
   );
 }

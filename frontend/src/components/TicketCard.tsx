@@ -3,6 +3,7 @@ import type { Category, Tag, Ticket, User } from "../types";
 import { formatYen, userPair } from "../utils/display";
 import { StatusBadge } from "./StatusBadge";
 import { CategoryIcon, categoryForName } from "./CategoryIcon";
+import { TicketTags } from "./TicketTags";
 
 export function TicketCard({ ticket, users, categories, tags = [], onClick }: { ticket: Ticket; users: User[]; categories: Category[]; tags?: Tag[]; onClick: () => void }) {
   const pair = userPair(users);
@@ -15,7 +16,7 @@ export function TicketCard({ ticket, users, categories, tags = [], onClick }: { 
           <StatusBadge status={ticket.status} />
         </div>
         <div className="ticket-id">チケットID: {ticket.display_id || "-"}</div>
-        <div className="ticket-tags">{tags.filter((tag) => ticket.tag_ids?.includes(tag.id)).map((tag) => <span key={tag.id}>#{tag.name}</span>)}</div>
+        <TicketTags tagIds={ticket.tag_ids} tags={tags} />
         <div className="muted">{ticket.date} / 支払: {ticket.payer_name}</div>
         <div className="category-pill"><CategoryIcon category={categoryForName(categories, ticket.category || "その他")} size={14} />{ticket.category || "その他"}</div>
         <div className="split">

@@ -449,8 +449,6 @@ textarea { min-height: 86px; resize: vertical; }
 .summary-total small { color: #829089; }
 .summary-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .summary-counts small { padding: 5px 8px; border-radius: 999px; background: #eaf4ee; color: #527064; white-space: nowrap; }
-.category-row > div .category-icon { margin-right: 2px; }
-.category-row > div > i { display: none; }
 .note-panel textarea { min-height: 110px; }
 
 @media (max-width: 520px) {
@@ -925,27 +923,60 @@ textarea { min-height: 86px; resize: vertical; }
 }
 .category-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 12px;
-  align-items: center;
+  gap: 8px;
 }
-.category-row > div {
+.category-row-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 4px;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  text-align: left;
+  cursor: pointer;
+}
+.category-row-toggle:hover,
+.category-row-toggle[aria-expanded="true"] {
+  background: #f4faf6;
+}
+.category-row-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-width: 0;
 }
-.category-row i {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 1px solid rgba(0,0,0,.15);
+.category-row-title .category-icon {
+  flex: none;
 }
-.category-row strong {
+.category-row-title strong {
   font-size: 19px;
+  overflow-wrap: anywhere;
 }
-.category-row b {
+.category-row-count {
+  color: #527064;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.category-row-toggle b {
   font-size: 18px;
+  white-space: nowrap;
+}
+.category-row-chevron {
+  color: #527064;
+}
+.category-row-toggle[aria-expanded="true"] .category-row-chevron {
+  transform: rotate(180deg);
+}
+.category-ticket-list:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 4px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid #e1ebe5;
 }
 .note-panel {
   margin-top: 22px;
@@ -1366,6 +1397,9 @@ textarea { min-height: 86px; resize: vertical; }
   padding: 3px 7px;
   font-size: 10.5px;
 }
+.ledger-ticket .ticket-tags span {
+  white-space: normal;
+}
 .payer-chip {
   flex: 0 1 auto;
   max-width: 100%;
@@ -1488,12 +1522,23 @@ textarea { min-height: 86px; resize: vertical; }
   word-break: break-all;
 }
 .ticket-list-link {
-  width: 100%;
-  margin: 10px 0 18px;
-  background: #fff8ee;
-  color: #34454d;
-  border: 1px solid #f0d9cc;
+  gap: 2px;
+  padding-inline: 6px;
+  background: transparent;
+  color: #527064;
   box-shadow: none;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ticket-list-link:hover {
+  text-decoration: underline;
+}
+.ticket-list-link:focus-visible,
+.category-row-toggle:focus-visible {
+  outline: 2px solid #08786b;
+  outline-offset: 2px;
 }
 .summary-total .share-labels,
 .category-row .share-labels {
@@ -1531,6 +1576,13 @@ textarea { min-height: 86px; resize: vertical; }
 .settlement-dashboard {
   gap: 16px;
   padding: 16px;
+}
+.settlement-dashboard-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
 .settlement-total-grid {
   width: 100%;

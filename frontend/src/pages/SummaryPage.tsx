@@ -1,17 +1,30 @@
-import { ChevronLeft, ChevronRight, Save, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Save, SlidersHorizontal } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
 import { api } from "../api/client";
 import { ShareBar } from "../components/ShareBar";
 import { CategoryIcon, categoryForName } from "../components/CategoryIcon";
 import { TagMultiSelect } from "../components/TagMultiSelect";
-import type { AppSettings, Category, MonthlySettlement, Summary, Ticket, User } from "../types";
+import { TicketCard } from "../components/TicketCard";
+import type { AppSettings, Category, MonthlySettlement, Summary, Tag, Ticket, User } from "../types";
 import { formatYen } from "../utils/display";
 import { addMonths, currentPeriod, monthLabel } from "../utils/period";
 import { swipeDirection, type TouchPoint } from "../utils/swipe";
 
 type SummaryMode = "month" | "year" | "all";
+type CategorySummary = {
+  name: string;
+  amount: number;
+  ratioF: number;
+  ratioO: number;
+  shareF: number;
+  shareO: number;
+  color: string;
+  category?: Category;
+  tickets: Ticket[];
+};
 
 const fallbackColors = ["#ef476f", "#ffd166", "#2ec4b6", "#8376ff", "#ff8f70", "#5fb0ff"];
+const emptyTickets: Ticket[] = [];
 
 function normalizeToTen(first: number, second: number) {
   const total = first + second;
@@ -22,32 +35,61 @@ function normalizeToTen(first: number, second: number) {
 
 function CategorySummaryRow({
   row,
-  users
+  users,
+  categories,
+  tags,
+  expanded,
+  onToggle,
+  openDetail
 }: {
-  row: { name: string; amount: number; ratioF: number; ratioO: number; shareF: number; shareO: number; count: number; color: string; category?: Category };
+  row: CategorySummary;
   users: User[];
+  categories: Category[];
+  tags: Tag[];
+  expanded: boolean;
+  onToggle: () => void;
+  openDetail: (id: string) => void;
 }) {
+  const ticketsId = useId();
   const normalized = normalizeToTen(row.ratioF, row.ratioO);
   return (
     <article className="category-row">
-      <div><CategoryIcon category={row.category} /><strong>{row.name}</strong><span>{row.count}件</span></div>
-      <b>{formatYen(row.amount)}</b>
+      <button className="category-row-toggle" aria-expanded={expanded} aria-controls={ticketsId} onClick={onToggle}>
+        <span className="category-row-title">
+          <CategoryIcon category={row.category} />
+          <strong>{row.name}</strong>
+          <span className="category-row-count">{row.tickets.length}件</span>
+        </span>
+        <b>{formatYen(row.amount)}</b>
+        <ChevronDown className="category-row-chevron" size={16} aria-hidden="true" />
+      </button>
       <ShareBar users={users} ratioF={normalized.first} ratioO={normalized.second} amountF={row.shareF} amountO={row.shareO} compact percent />
+      <div id={ticketsId} className="category-ticket-list" hidden={!expanded}>
+        {expanded && row.tickets.map((ticket) => (
+          <TicketCard key={ticket.id} ticket={ticket} users={users} categories={categories} tags={tags} onClick={() => openDetail(ticket.id)} />
+        ))}
+      </div>
     </article>
   );
 }
 
-export function SummaryPage({ users, categories, settings }: { users: User[]; categories: Category[]; settings: AppSettings }) {
+export function SummaryPage({ users, categories, settings, active, openDetail }: {
+  users: User[];
+  categories: Category[];
+  settings: AppSettings;
+  active: boolean;
+  openDetail: (id: string) => void;
+}) {
   const [mode, setMode] = useState<SummaryMode>("month");
   const [baseMonth, setBaseMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [category, setCategory] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const [tags, setTags] = useState<import("../types").Tag[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
-  useEffect(() => { api.tags().then(setTags).catch(() => setMessage("タグの取得に失敗しました")); }, []);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [result, setResult] = useState<{ query: string; summary: Summary; tickets: Ticket[] }>();
+  const [expandedCategory, setExpandedCategory] = useState<{ query: string; name: string }>();
   const [monthly, setMonthly] = useState<MonthlySettlement | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState("");
   const [touchStart, setTouchStart] = useState<TouchPoint | null>(null);
 
@@ -56,39 +98,56 @@ export function SummaryPage({ users, categories, settings }: { users: User[]; ca
     : mode === "all" ? { from: "0001-01-01", to: "9999-12-31", key: "all" }
     : { from: `${baseMonth.getFullYear()}-01-01`, to: `${baseMonth.getFullYear()}-12-31`, key: `${baseMonth.getFullYear()}` };
   const periodKey = period.to.slice(0, 7);
+  const params = new URLSearchParams({ from: period.from, to: period.to });
+  if (category) params.set("category", category);
+  if (tagIds.length) params.set("tag_ids", tagIds.join(","));
+  const query = params.toString();
+  const current = result?.query === query ? result : undefined;
+  const summary = current?.summary;
+  const tickets = current?.tickets ?? emptyTickets;
 
-  async function load() {
-    const [summaryRow, ticketRows] = await Promise.all([
-      api.summary(period.from, period.to, "new,settled", category, tagIds),
-      api.tickets(`?from=${period.from}&to=${period.to}${category ? `&category=${encodeURIComponent(category)}` : ""}${tagIds.length ? `&tag_ids=${encodeURIComponent(tagIds.join(","))}` : ""}`)
-    ]);
-    setSummary(summaryRow);
-    setTickets(ticketRows.filter((ticket) => ticket.status !== "canceled"));
-    if (mode === "month") {
-      const row = await api.monthlySettlement(periodKey);
-      setMonthly({ ...row, status: row.status === "settled" ? "settled" : "new" });
-    } else {
-      setMonthly(null);
-    }
-  }
+  useEffect(() => { api.tags().then(setTags).catch(() => setLoadError("タグの取得に失敗しました。")); }, []);
 
   useEffect(() => {
-    load().catch((e) => setMessage(e.message));
-  }, [period.from, period.to, category, mode, tagIds]);
+    if (!active) return;
+    let canceled = false;
+    setLoadError("");
+    Promise.all([
+      api.summary(period.from, period.to, "new,settled", category, tagIds),
+      api.tickets(`?${query}`)
+    ]).then(([summaryRow, ticketRows]) => {
+      if (!canceled) setResult({ query, summary: summaryRow, tickets: ticketRows.filter((ticket) => ticket.status !== "canceled") });
+    }).catch((error: Error) => {
+      if (!canceled) setLoadError(error.message);
+    });
+    return () => { canceled = true; };
+  }, [active, query, period.from, period.to, category, tagIds]);
+
+  useEffect(() => {
+    setMonthly(null);
+    if (mode !== "month") return;
+    let canceled = false;
+    api.monthlySettlement(periodKey).then((row) => {
+      if (!canceled) setMonthly({ ...row, status: row.status === "settled" ? "settled" : "new" });
+    }).catch((error: Error) => {
+      if (!canceled) setLoadError(error.message);
+    });
+    return () => { canceled = true; };
+  }, [mode, periodKey]);
 
   const categoryRows = useMemo(() => {
-    const map = new Map<string, { name: string; amount: number; ratioF: number; ratioO: number; shareF: number; shareO: number; count: number; color: string; category?: Category }>();
+    const map = new Map<string, CategorySummary>();
     for (const ticket of tickets) {
       const name = ticket.category || "その他";
       const categoryRow = categoryForName(categories, name);
       const color = ticket.category ? categoryRow?.color || fallbackColors[map.size % fallbackColors.length] : "#9aa3a8";
-      const current = map.get(name) || { name, amount: 0, ratioF: 0, ratioO: 0, shareF: 0, shareO: 0, count: 0, color, category: categoryRow };
+      const current: CategorySummary = map.get(name) || { name, amount: 0, ratioF: 0, ratioO: 0, shareF: 0, shareO: 0, color, category: categoryRow, tickets: [] };
       current.amount += ticket.amount;
       current.ratioF += ticket.ratio_f;
       current.ratioO += ticket.ratio_o;
       current.shareF += ticket.share_f;
       current.shareO += ticket.share_o;
-      current.count += 1;
+      current.tickets.push(ticket);
       map.set(name, current);
     }
     return [...map.values()].sort((a, b) => b.amount - a.amount);
@@ -211,10 +270,23 @@ export function SummaryPage({ users, categories, settings }: { users: User[]; ca
       )}
 
       <section className="category-breakdown">
-        {categoryRows.map((row) => (
-          <CategorySummaryRow key={row.name} row={row} users={users} />
-        ))}
-        {categoryRows.length === 0 && <div className="empty-state">対象期間のチケットはありません。</div>}
+        {categoryRows.map((row) => {
+          const expanded = expandedCategory?.query === query && expandedCategory.name === row.name;
+          return (
+            <CategorySummaryRow
+              key={row.name}
+              row={row}
+              users={users}
+              categories={categories}
+              tags={tags}
+              expanded={expanded}
+              onToggle={() => setExpandedCategory(expanded ? undefined : { query, name: row.name })}
+              openDetail={openDetail}
+            />
+          );
+        })}
+        {current && categoryRows.length === 0 && <div className="empty-state">対象期間のチケットはありません。</div>}
+        {!current && !loadError && <div className="empty-state" role="status">読み込み中...</div>}
       </section>
 
       {monthly && (
@@ -224,6 +296,7 @@ export function SummaryPage({ users, categories, settings }: { users: User[]; ca
           <button onClick={saveMonthly}><Save size={18} />保存</button>
         </section>
       )}
+      {loadError && <div className="error" role="alert">{loadError}</div>}
       {message && <div className="success">{message}</div>}
     </main>
   );
