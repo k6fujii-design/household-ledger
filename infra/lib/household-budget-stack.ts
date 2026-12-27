@@ -1,11 +1,13 @@
 import * as path from "path";
 import * as cdk from "aws-cdk-lib";
-import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from "aws-cdk-lib";
+import { CfnCondition, CfnOutput, CfnParameter, Duration, Fn, RemovalPolicy, Stack, StackProps, Token } from "aws-cdk-lib";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import * as integrations from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import * as backup from "aws-cdk-lib/aws-backup";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
+import { Schedule } from "aws-cdk-lib/aws-events";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
@@ -26,12 +28,45 @@ export class HouseholdBudgetStack extends Stack {
       );
     }
 
-    const table = new dynamodb.Table(this, "AppTable", {
+    const appTable = new dynamodb.Table(this, "AppTable", {
       tableName: "household-budget-app",
       partitionKey: { name: "pk", type: dynamodb.AttributeType.STRING },
       sortKey: { name: "sk", type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       removalPolicy: RemovalPolicy.RETAIN
+    });
+
+    const restoredTableName = new CfnParameter(this, "RestoredTableName", {
+      type: "String",
+      default: "",
+      allowedPattern: "([A-Za-z0-9_.-]{3,255})?",
+      description: "Existing restored DynamoDB table to use. Leave empty to use the original AppTable."
+    });
+    const useRestoredTable = new CfnCondition(this, "UseRestoredTable", {
+      expression: Fn.conditionNot(Fn.conditionEquals(restoredTableName.valueAsString, ""))
+    });
+    const table = dynamodb.Table.fromTableName(this, "ActiveTable", Token.asString(Fn.conditionIf(
+      useRestoredTable.logicalId,
+      restoredTableName.valueAsString,
+      appTable.tableName
+    )));
+
+    const backupVault = new backup.BackupVault(this, "LedgerBackupVault", {
+      removalPolicy: RemovalPolicy.RETAIN
+    });
+    const backupPlan = new backup.BackupPlan(this, "LedgerBackupPlan", {
+      backupPlanName: "household-ledger-weekly",
+      backupVault,
+      backupPlanRules: [new backup.BackupPlanRule({
+        ruleName: "WeeklyDynamoDbBackup",
+        // Sunday 17:00 UTC is Monday 02:00 in Japan.
+        scheduleExpression: Schedule.cron({ weekDay: "SUN", hour: "17", minute: "0" }),
+        startWindow: Duration.hours(1),
+        deleteAfter: Duration.days(90)
+      })]
+    });
+    backupPlan.addSelection("ActiveLedgerTable", {
+      resources: [backup.BackupResource.fromDynamoDbTable(table)]
     });
 
     const backendLogGroup = new logs.LogGroup(this, "BackendLogGroup", {
@@ -164,6 +199,9 @@ export class HouseholdBudgetStack extends Stack {
 
     new CfnOutput(this, "DynamoDbTableName", {
       value: table.tableName
+    });
+    new CfnOutput(this, "BackupVaultName", {
+      value: backupVault.backupVaultName
     });
 
     new CfnOutput(this, "InitialUserPasswordParameterName", {

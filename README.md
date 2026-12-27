@@ -13,6 +13,7 @@
 - [ディレクトリ構成](#ディレクトリ構成)
 - [ローカル実行](#ローカル実行)
 - [AWSデプロイ](#awsデプロイ)
+- [バックアップと復旧](docs/backup-and-restore.md)
 - [LINE連携とAIエージェント](#line連携とaiエージェント)
 - [CDKの中で定義していること](#cdkの中で定義していること)
 - [セキュリティとGit管理対象](#セキュリティとgit管理対象)
@@ -97,6 +98,7 @@ Household Ledgerは、同居・家族・パートナー間の立替精算をシ�
 | API Gateway HTTP API | フロントエンドとLINE WebhookからのAPIリクエストをLambdaへ転送します。 |
 | Lambda | FastAPIバックエンドをDockerイメージとして実行します。 |
 | DynamoDB | チケット、設定、履歴、LINEセッションなどのアプリデータを保存します。 |
+| AWS Backup | 毎週、稼働中のDynamoDBテーブルを同じリージョンにバックアップし、90日間保持します。 |
 | SSM Parameter Store | 初期パスワード、LINE Channel secret、LINE Channel access tokenをSecureStringで管理します。 |
 | CloudWatch Logs | Lambdaのログを保存します。 |
 | ECR/CDK Assets | Lambda用Dockerイメージのアップロード先としてCDKが利用します。 |
@@ -365,7 +367,10 @@ npx.cmd cdk deploy --profile household-admin -c sessionSecret="$sessionSecret" -
 | `CloudFrontUrl` | WebアプリのアクセスURL |
 | `HttpApiUrl` | API GatewayのURL |
 | `LineWebhookUrl` | LINE Developersに設定するWebhook URL |
-| `DynamoDbTableName` | DynamoDBテーブル名 |
+| `DynamoDbTableName` | アプリが現在使用しているDynamoDBテーブル名 |
+| `BackupVaultName` | DynamoDBの復旧ポイントが入るAWS Backupボールト名 |
+
+バックアップの取得状況は、デプロイ後に[バックアップと復旧の手順](docs/backup-and-restore.md#導入と初回バックアップ)に沿って確認します。
 
 ### 更新デプロイ
 
@@ -568,6 +573,7 @@ CDKアプリの起動ファイルです。`HouseholdBudgetStack`を生成し、`
 AWSリソースを定義しています。
 
 - DynamoDBテーブルを作成
+- AWS Backupの週次計画とバックアップボールトを作成し、アプリが使用中のDynamoDBテーブルを保護
 - Lambda用CloudWatch Log Groupを作成
 - SSM Parameter Storeのパラメータ名を定義
 - FastAPIバックエンドをLambda Docker imageとして定義
@@ -620,6 +626,7 @@ AWS環境では、ログイン初期パスワードとLINE関連シークレッ�
 - API Gateway HTTP APIのリクエスト
 - Lambdaの実行時間
 - DynamoDBのオンデマンド読み書き
+- AWS Backupのバックアップ保存容量と復元時のデータ量
 - Bedrock利用時のモデル呼び出し
 
 1日1回程度の利用であれば、Bedrockを多用しない限りかなり小さなコストで運用しやすい構成です。
@@ -634,6 +641,7 @@ npx.cmd cdk destroy --profile household-admin
 ```
 
 DynamoDBテーブルとS3バケットはデータ保護のため`RETAIN`にしているため、必要に応じてAWSコンソールから手動削除してください。
+AWS Backupのボールトも`RETAIN`です。スタックを削除すると週次バックアップ計画は終了します。
 
 ## トラブルシュート
 
