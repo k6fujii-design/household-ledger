@@ -29,7 +29,7 @@ export function TicketDetailPage({ id, users, categories, onBack, onEdit }: {
     <main className="screen ticket-detail-screen">
       <header className="detail-header">
         <button className="secondary icon-button" onClick={onBack} aria-label="戻る"><ArrowLeft /></button>
-        <div><span>チケット #{ticket.display_id || "-"}</span><h1>{ticket.title}</h1></div>
+        <div><span>チケット #{ticket.display_id || "-"}{ticket.recurring_ticket_id && " · 定期登録"}</span><h1>{ticket.title}</h1></div>
         <button onClick={() => onEdit(id)}><Pencil size={18} />編集</button>
       </header>
       <section className={`detail-amount-card ${ticket.status}`}>

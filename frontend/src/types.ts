@@ -6,6 +6,7 @@ export type AgentMemory = { id: string; content: string; created_at: string; sco
 
 export type Ticket = {
   tag_ids?: string[];
+  recurring_ticket_id?: string | null;
   id: string;
   display_id: number;
   date: string;
@@ -38,6 +39,18 @@ export type TicketInput = {
   status: TicketStatus;
   category: string;
   memo: string;
+};
+
+export type RecurringFrequency = "weekly" | "monthly" | "month_end" | "yearly";
+
+export type RecurringTicketInput = Omit<TicketInput, "status"> & { frequency: RecurringFrequency };
+
+export type RecurringTicket = RecurringTicketInput & {
+  id: string;
+  enabled: boolean;
+  version: number;
+  next_date: string;
+  last_generated_date: string | null;
 };
 
 export type Summary = {

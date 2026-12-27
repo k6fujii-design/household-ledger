@@ -13,6 +13,8 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
+import * as scheduler from "aws-cdk-lib/aws-scheduler";
+import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
 
 export class HouseholdBudgetStack extends Stack {
@@ -99,8 +101,9 @@ export class HouseholdBudgetStack extends Stack {
     }
     const bedrockModelId = this.node.tryGetContext("bedrockModelId") || "amazon.nova-lite-v1:0";
 
+    const backendDirectory = path.join(__dirname, "../../backend");
     const backend = new lambda.DockerImageFunction(this, "BackendFunction", {
-      code: lambda.DockerImageCode.fromImageAsset(path.join(__dirname, "../../backend"), {
+      code: lambda.DockerImageCode.fromImageAsset(backendDirectory, {
         file: "Dockerfile.lambda"
       }),
       architecture: lambda.Architecture.X86_64,
@@ -145,6 +148,35 @@ export class HouseholdBudgetStack extends Stack {
         })
       ]
     }));
+
+    const recurringWorker = new lambda.DockerImageFunction(this, "RecurringTicketWorker", {
+      code: lambda.DockerImageCode.fromImageAsset(backendDirectory, {
+        file: "Dockerfile.lambda",
+        cmd: ["app.recurring_handler.handler"]
+      }),
+      architecture: lambda.Architecture.X86_64,
+      memorySize: 512,
+      timeout: Duration.seconds(60),
+      logGroup: new logs.LogGroup(this, "RecurringTicketLogGroup", {
+        retention: logs.RetentionDays.ONE_WEEK,
+        removalPolicy: RemovalPolicy.DESTROY
+      }),
+      environment: {
+        DYNAMODB_TABLE_NAME: table.tableName,
+        DYNAMODB_AUTO_CREATE: "false",
+        LINE_CHANNEL_ACCESS_TOKEN_PARAMETER_NAME: lineChannelAccessTokenParameterName
+      }
+    });
+    table.grantReadWriteData(recurringWorker);
+    recurringWorker.addToRolePolicy(new iam.PolicyStatement({
+      actions: ["ssm:GetParameter"],
+      resources: [lineChannelAccessTokenParameterArn]
+    }));
+    const recurringSchedule = new scheduler.Schedule(this, "RecurringTicketSchedule", {
+      description: "Check Household Ledger recurring tickets due in Japan",
+      schedule: scheduler.ScheduleExpression.rate(Duration.hours(1)),
+      target: new LambdaInvoke(recurringWorker, { retryAttempts: 2, maxEventAge: Duration.minutes(45) })
+    });
 
     const httpApi = new apigwv2.HttpApi(this, "HttpApi", {
       apiName: "household-budget-api",
@@ -202,6 +234,9 @@ export class HouseholdBudgetStack extends Stack {
     });
     new CfnOutput(this, "BackupVaultName", {
       value: backupVault.backupVaultName
+    });
+    new CfnOutput(this, "RecurringTicketScheduleName", {
+      value: recurringSchedule.scheduleName
     });
 
     new CfnOutput(this, "InitialUserPasswordParameterName", {

@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, ExternalLink, Github, History, LogOut, Palette, Plus, ReceiptText, Save, Trash2, UserRound, CalendarClock } from "lucide-react";
+import { ArrowLeft, ChevronRight, ExternalLink, Github, History, LogOut, Palette, Plus, ReceiptText, Repeat2, Save, Trash2, UserRound, CalendarClock } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import type { AppSettings, AuditLog, Category, TicketTemplate, TicketTemplateInput, User } from "../types";
@@ -24,6 +24,7 @@ const technicalDetailsUrl = "https://github.com/k6fujii-design/household-ledger/
 const hiddenActions = new Set(["login_success", "login_failure", "logout"]);
 const actionLabels: Record<string, string> = {
   ticket_create: "チケット作成",
+  ticket_create_recurring: "チケット定期登録",
   ticket_update: "チケット編集",
   ticket_delete: "チケット削除",
   ticket_status_change: "ステータス変更",
@@ -66,6 +67,7 @@ export function SettingsPage({
   settings,
   onSharedChange,
   openEdit,
+  openRecurring,
   onLogout
 }: {
   user: User;
@@ -75,6 +77,7 @@ export function SettingsPage({
   settings: AppSettings;
   onSharedChange: () => Promise<User[]>;
   openEdit: (id: string) => void;
+  openRecurring: () => void;
   onLogout: () => void;
 }) {
   const [section, setSection] = useState<SettingsSection>("menu");
@@ -175,12 +178,13 @@ export function SettingsPage({
             { key: "closing", label: "締め日", Icon: CalendarClock },
             { key: "categories", label: "カテゴリ", Icon: Palette },
             { key: "templates", label: "チケットテンプレート", Icon: ReceiptText },
+            { key: "recurring", label: "定期登録", Icon: Repeat2 },
             { key: "tags", label: "タグ", Icon: Tags },
             { key: "memories", label: "AIの記憶", Icon: Brain },
             { key: "history", label: "履歴", Icon: History },
             { key: "about", label: "技術詳細", Icon: Github }
           ].map(({ key, label, Icon }) => (
-            <button key={key} className="settings-menu-item" onClick={() => setSection(key as SettingsSection)}>
+            <button key={key} className="settings-menu-item" onClick={key === "recurring" ? openRecurring : () => setSection(key as SettingsSection)}>
               <Icon size={22} />
               <span>{label}</span>
               <ChevronRight size={22} />

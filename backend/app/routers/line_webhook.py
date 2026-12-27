@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 
 from app.core.secrets import line_channel_access_token, line_channel_secret
 from app.services.line_agent import get_ticket_draft_editor, handle_line_text, update_ticket_draft_from_editor
+from app.services.line_messaging import LinePushUnavailable, line_text_message, send_line_push
 from app.services.agent_preferences import tag_label
 from app.store import DynamoStore, get_store
 
@@ -158,37 +159,13 @@ def _line_user_hash(line_user_id: str | None) -> str | None:
     return hashlib.sha256(line_user_id.encode("utf-8")).hexdigest()[:12]
 
 
-def _line_text_message(text: str, quick_replies: list[str] | None = None) -> dict[str, object]:
-    message: dict[str, object] = {"type": "text", "text": text[:5000]}
-    if quick_replies:
-        message["quickReply"] = {
-            "items": [
-                {
-                    "type": "action",
-                    "action": {"type": "message", "label": label[:20], "text": label},
-                }
-                for label in quick_replies[:13]
-            ]
-        }
-    return message
-
-
 def push_message(line_user_id: str, text: str, quick_replies: list[str] | None = None) -> None:
-    token = line_channel_access_token()
-    if not token:
-        logger.error("line_push_token_not_configured", extra={"event": "line_push_token_not_configured"})
-        return
-    payload = json.dumps({"to": line_user_id, "messages": [_line_text_message(text, quick_replies)]}).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.line.me/v2/bot/message/push",
-        data=payload,
-        method="POST",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-    )
     try:
-        urllib.request.urlopen(req, timeout=8).read()
+        send_line_push(line_user_id, text, quick_replies)
         logger.info("line_push_sent", extra={"event": "line_push_sent", "line_user_hash": _line_user_hash(line_user_id)})
-    except urllib.error.URLError:
+    except LinePushUnavailable:
+        logger.error("line_push_token_not_configured", extra={"event": "line_push_token_not_configured"})
+    except OSError:
         logger.exception("line_push_failed", extra={"event": "line_push_failed", "line_user_hash": _line_user_hash(line_user_id)})
 
 
@@ -265,7 +242,7 @@ def reply_message(
         logger.error("line_reply_token_not_configured", extra={"event": "line_reply_token_not_configured", "request_id": request_id})
         return
 
-    message = _line_text_message(text, quick_replies)
+    message = line_text_message(text, quick_replies)
 
     messages: list[dict[str, object]] = []
     if preface:

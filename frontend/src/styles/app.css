@@ -1757,6 +1757,58 @@ textarea { min-height: 86px; resize: vertical; }
   font-size: 11px;
 }
 
+.entry-page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.entry-page-heading h1 { margin-block: 0; }
+.entry-page-heading button { white-space: nowrap; }
+.recurring-screen > p.muted,
+.recurring-screen .record-head p { line-height: 1.55; }
+.recurring-screen button:disabled { opacity: .6; cursor: not-allowed; }
+.recurring-toolbar, .recurring-actions, .recurring-dates {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recurring-toolbar { justify-content: space-between; margin: 16px 0; }
+.recurring-list { display: grid; gap: 12px; }
+.recurring-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #e1ebe5;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(30, 77, 62, .07);
+}
+.recurring-card-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+}
+.recurring-card h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.recurring-card p { margin: 0; overflow-wrap: anywhere; }
+.recurring-card-heading strong { color: #b94860; font-size: 18px; white-space: nowrap; }
+.recurring-dates { padding: 8px 10px; border-radius: 8px; background: #f4faf6; font-size: 13px; }
+.recurring-next { color: #246455; font-weight: 800; }
+.recurring-actions button:last-child { margin-inline-start: auto; }
+.recurring-details summary { padding-block: 8px; color: #527064; font-weight: 700; cursor: pointer; }
+.recurring-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.recurring-fields dt { color: #527064; }
+.recurring-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 @media (max-width: 520px) {
   .record-screen .category-preset-grid { margin-left: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .category-preset-grid .chip { font-size: 11px; padding-inline: 4px; }

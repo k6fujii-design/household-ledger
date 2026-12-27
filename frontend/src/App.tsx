@@ -11,9 +11,10 @@ import { TicketDetailPage } from "./pages/TicketDetailPage";
 import { SummaryPage } from "./pages/SummaryPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { RecurringTicketsPage } from "./pages/RecurringTicketsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
-export type View = "home" | "tickets" | "create" | "detail" | "edit" | "summary" | "calendar" | "history" | "settings";
+export type View = "home" | "tickets" | "create" | "recurring" | "detail" | "edit" | "summary" | "calendar" | "history" | "settings";
 
 type AppHistoryState = {
   view: View;
@@ -22,7 +23,7 @@ type AppHistoryState = {
 };
 
 const defaultSettings: AppSettings = { closing_day: 31 };
-const views: View[] = ["home", "tickets", "create", "detail", "edit", "summary", "calendar", "history", "settings"];
+const views: View[] = ["home", "tickets", "create", "recurring", "detail", "edit", "summary", "calendar", "history", "settings"];
 
 function viewFromHash(): View {
   const hash = window.location.hash.replace("#", "");
@@ -168,6 +169,7 @@ export default function App() {
       {view === "home" && <HomePage users={users} categories={categories} settings={settings} setView={navigate} openDetail={openDetail} />}
       {view === "tickets" && <TicketListPage users={users} categories={categories} setView={navigate} openDetail={openDetail} />}
       {view === "create" && <TicketCreatePage users={users} categories={categories} templates={templates} draft={cloneDraft} setView={navigate} onDone={() => setCloneDraft(null)} />}
+      {view === "recurring" && <RecurringTicketsPage users={users} categories={categories} templates={templates} openCreate={() => navigate("create")} />}
       {view === "detail" && editId && <TicketDetailPage id={editId} users={users} categories={categories} onBack={() => fromSummary ? window.history.back() : navigate("tickets")} onEdit={openEdit} />}
       {view === "edit" && editId && <TicketEditPage id={editId} users={users} categories={categories} templates={templates} setView={(nextView) => navigate(fromSummary && nextView === "tickets" ? "summary" : nextView)} onClone={cloneTicket} />}
       {(view === "summary" || fromSummary) && (
@@ -177,8 +179,8 @@ export default function App() {
       )}
       {view === "calendar" && <CalendarPage users={users} categories={categories} openEdit={openEdit} openCreate={createTicketOnDate} />}
       {view === "history" && <HistoryPage openEdit={openEdit} />}
-      {view === "settings" && <SettingsPage user={user} users={users} categories={categories} templates={templates} settings={settings} onSharedChange={loadShared} openEdit={openEdit} onLogout={() => { setUser(null); navigate("home", { replace: true }); }} />}
-      <BottomNav view={view} setView={navigate} />
+      {view === "settings" && <SettingsPage user={user} users={users} categories={categories} templates={templates} settings={settings} onSharedChange={loadShared} openEdit={openEdit} openRecurring={() => navigate("recurring")} onLogout={() => { setUser(null); navigate("home", { replace: true }); }} />}
+      <BottomNav view={view === "recurring" ? "create" : view} setView={navigate} />
     </div>
   );
 }

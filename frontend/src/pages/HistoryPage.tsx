@@ -5,6 +5,7 @@ import type { AuditLog } from "../types";
 
 const actionLabels: Record<string, string> = {
   ticket_create: "\u30c1\u30b1\u30c3\u30c8\u4f5c\u6210",
+  ticket_create_recurring: "チケット定期登録",
   ticket_update: "\u30c1\u30b1\u30c3\u30c8\u7de8\u96c6",
   ticket_delete: "\u30c1\u30b1\u30c3\u30c8\u524a\u9664",
   ticket_status_change: "\u30b9\u30c6\u30fc\u30bf\u30b9\u5909\u66f4",

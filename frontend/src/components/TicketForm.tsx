@@ -2,11 +2,11 @@ import { ArrowLeft, CopyCheck, Save, Trash2 } from "lucide-react";
 import type { FormEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { ShareBar } from "./ShareBar";
-import type { Category, Ticket, TicketInput, TicketTemplate, User } from "../types";
+import type { Category, RecurringFrequency, Tag, Ticket, TicketInput, TicketTemplate, User } from "../types";
 import { formatYen, userPair } from "../utils/display";
+import { recurrenceOptions } from "../utils/recurring";
 import { CategoryIcon } from "./CategoryIcon";
 import { api } from "../api/client";
-import type { Tag } from "../types";
 
 const amountShortcuts = [100, 1000, 10000];
 const today = new Date().toISOString().slice(0, 10);
@@ -26,6 +26,7 @@ export function TicketForm({
   templates,
   ticket,
   draft,
+  recurrence,
   onSubmit,
   onDelete,
   onCancel,
@@ -36,6 +37,7 @@ export function TicketForm({
   templates: TicketTemplate[];
   ticket?: Ticket;
   draft?: TicketInput | null;
+  recurrence?: { frequency: RecurringFrequency; onChange: (frequency: RecurringFrequency) => void; minimumDate?: string };
   onSubmit: (payload: TicketInput) => Promise<void>;
   onDelete?: () => Promise<void>;
   onCancel?: () => void;
@@ -58,6 +60,7 @@ export function TicketForm({
     memo: ticket?.memo || draft?.memo || ""
   });
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!ticket && draft) setForm(draft);
@@ -101,16 +104,21 @@ export function TicketForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setError("");
     if (!form.date) return setError("日付を入力してください");
+    if (recurrence && !form.title.trim()) return setError("概要を入力してください");
     if (form.amount < 1) return setError("金額は1円以上で入力してください");
     if (!form.payer_user_id) return setError("支払者を選択してください");
     if (!form.status) return setError("ステータスを選択してください");
     if (form.ratio_f + form.ratio_o === 0) return setError("負担比率を入力してください");
+    setSaving(true);
     try {
       await onSubmit({ ...form, title: form.title.trim() || "無題" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存に失敗しました");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -127,12 +135,20 @@ export function TicketForm({
         </label>
       )}
       <label>
-        <RequiredLabel>日付</RequiredLabel>
-        <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+        <RequiredLabel>{recurrence ? "開始日" : "日付"}</RequiredLabel>
+        <input type="date" min={recurrence?.minimumDate} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
       </label>
+      {recurrence && (
+        <label>
+          <span className="field-label">繰り返し</span>
+          <select value={recurrence.frequency} onChange={(e) => recurrence.onChange(e.target.value as RecurringFrequency)}>
+            {recurrenceOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+      )}
       <label>
-        <span className="field-label">概要</span>
-        <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="食費、日用品、交通費など" />
+        {recurrence ? <RequiredLabel>概要</RequiredLabel> : <span className="field-label">概要</span>}
+        <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder={recurrence ? "サブスク代、サーバー代など" : "食費、日用品、交通費など"} />
       </label>
       <label>
         <RequiredLabel>金額</RequiredLabel>
@@ -149,6 +165,7 @@ export function TicketForm({
       <label>
         <span className="field-label">カテゴリ</span>
         <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+          {recurrence && form.category && !categories.some((category) => category.name === form.category) && <option>{form.category}</option>}
           {categories.map((category) => <option key={category.id} value={category.name}>{category.name}</option>)}
         </select>
       </label>
@@ -184,14 +201,16 @@ export function TicketForm({
         </div>
       </div>
       <div className="calc">負担額: {pair.first} {formatYen(shares.f)} / {pair.second} {formatYen(shares.o)}</div>
-      <label>
-        <RequiredLabel>ステータス</RequiredLabel>
-        <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as TicketInput["status"] })}>
-          <option value="new">未精算</option>
-          <option value="settled">精算済み</option>
-          <option value="canceled">取り消し</option>
-        </select>
-      </label>
+      {!recurrence && (
+        <label>
+          <RequiredLabel>ステータス</RequiredLabel>
+          <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as TicketInput["status"] })}>
+            <option value="new">未精算</option>
+            <option value="settled">精算済み</option>
+            <option value="canceled">取り消し</option>
+          </select>
+        </label>
+      )}
       <label>
         <span className="field-label">メモ</span>
         <textarea value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
@@ -203,10 +222,10 @@ export function TicketForm({
         </label>)}</div>
       </fieldset>
       <div className="actions">
-        {onCancel && <button type="button" className="secondary" onClick={onCancel}><ArrowLeft size={18} />戻る</button>}
+        {onCancel && <button type="button" className="secondary" onClick={onCancel} disabled={saving}><ArrowLeft size={18} />戻る</button>}
         {onClone && <button type="button" className="secondary" onClick={onClone}><CopyCheck size={18} />コピー</button>}
         {onDelete && <button type="button" className="danger" onClick={onDelete}><Trash2 size={18} />削除</button>}
-        <button type="submit"><Save size={18} />保存</button>
+        <button type="submit" disabled={saving}><Save size={18} />{saving ? "保存中…" : "保存"}</button>
       </div>
     </form>
   );

@@ -59,6 +59,7 @@ class TicketOut(TicketBase):
     updated_at: datetime
     deleted_at: datetime | None
     payer_name: str | None = None
+    recurring_ticket_id: UUID | None = None
 
     model_config = {"from_attributes": True}
 

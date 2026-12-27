@@ -4,10 +4,11 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from time import sleep
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 from app.core.config import settings
 from app.core.security import hash_password, verify_password
@@ -28,6 +29,13 @@ DEFAULT_CATEGORIES = [
     ("娯楽・趣味", "ゲーム、映画、旅行、サブスクなど", "gamepad", "#6366f1"),
     ("その他", "上記に分類しにくい支出", "shapes", "#64748b"),
 ]
+
+RECURRING_TICKET = "RECURRING_TICKET"
+RECURRING_NOTICE = "RECURRING_NOTICE"
+
+
+class RecurringTicketConflict(RuntimeError):
+    pass
 
 
 def now_iso() -> str:
@@ -68,6 +76,18 @@ def calculate_shares(amount: int, ratio_f: float, ratio_o: float) -> tuple[int, 
     return share_f, amount - share_f
 
 
+def dynamodb_row(kind: str, item_id: str, item: dict[str, Any]) -> dict[str, Any]:
+    return {**dynamodb_value(item), "pk": kind, "sk": item_id, "entity": kind}
+
+
+def recurring_ticket_condition(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "ConditionExpression": "#version = :version AND next_date = :next_date",
+        "ExpressionAttributeNames": {"#version": "version"},
+        "ExpressionAttributeValues": {":version": row["version"], ":next_date": row["next_date"]},
+    }
+
+
 class DynamoStore:
     def __init__(self) -> None:
         kwargs: dict[str, Any] = {"region_name": settings.aws_region}
@@ -104,7 +124,7 @@ class DynamoStore:
         self.table.wait_until_exists()
 
     def _put(self, kind: str, item_id: str, item: dict[str, Any]) -> dict[str, Any]:
-        row = {"pk": kind, "sk": item_id, "entity": kind, **dynamodb_value(item)}
+        row = dynamodb_row(kind, item_id, item)
         self.table.put_item(Item=row)
         return clean(row)
 
@@ -333,6 +353,97 @@ class DynamoStore:
         self._put("TICKET", row["id"], row)
         return self.with_payer_name(row)
 
+    def list_recurring_tickets(self) -> list[dict[str, Any]]:
+        return self._items(RECURRING_TICKET)
+
+    def get_recurring_ticket(self, rule_id: UUID | str) -> dict[str, Any] | None:
+        result = self.table.get_item(Key={"pk": RECURRING_TICKET, "sk": str(rule_id)}, ConsistentRead=True)
+        return clean(result.get("Item"))
+
+    def save_recurring_ticket(
+        self, row: dict[str, Any], previous: dict[str, Any] | None = None, *, notices: list[dict] | None = None,
+    ) -> dict[str, Any]:
+        item = dynamodb_row(RECURRING_TICKET, row["id"], row)
+        condition = recurring_ticket_condition(previous) if previous else {"ConditionExpression": "attribute_not_exists(pk)"}
+        try:
+            if notices:
+                self.table.meta.client.transact_write_items(TransactItems=[
+                    {"Put": {"TableName": self.table.name, "Item": item, **condition}},
+                    *self._recurring_notice_writes(notices),
+                ])
+            else:
+                self.table.put_item(Item=item, **condition)
+        except ClientError as error:
+            code = error.response["Error"]["Code"]
+            if code == "ConditionalCheckFailedException" or (
+                code == "TransactionCanceledException" and previous is None and self.get_recurring_ticket(row["id"])
+            ):
+                raise RecurringTicketConflict from error
+            raise
+        return clean(item)
+
+    def delete_recurring_ticket(self, row: dict[str, Any]) -> None:
+        try:
+            self.table.delete_item(Key={"pk": RECURRING_TICKET, "sk": row["id"]}, **recurring_ticket_condition(row))
+        except self.table.meta.client.exceptions.ConditionalCheckFailedException as error:
+            raise RecurringTicketConflict from error
+
+    def create_recurring_occurrence(
+        self, rule: dict[str, Any], payload: TicketCreate, next_date: date, *, notices: list[dict] | None = None,
+    ) -> bool:
+        actor_id = UUID(rule["created_by"])
+        ticket = self._ticket_from_payload(payload, actor_id)
+        ticket["id"] = str(uuid5(NAMESPACE_URL, f"household-ledger/recurring/{rule['id']}/{payload.date.isoformat()}"))
+        ticket["recurring_ticket_id"] = rule["id"]
+        audit_key, audit = self._audit_row(
+            "ticket_create_recurring", "ticket", None, ticket["id"], after=self.ticket_audit_dict(ticket)
+        )
+        table_name = self.table.name
+        condition = recurring_ticket_condition(rule)
+        condition["ExpressionAttributeValues"].update({
+            ":following_date": next_date.isoformat(), ":occurrence_date": payload.date.isoformat(),
+        })
+        try:
+            self.table.meta.client.transact_write_items(TransactItems=[
+                {"Update": {
+                    "TableName": table_name,
+                    "Key": {"pk": RECURRING_TICKET, "sk": rule["id"]},
+                    "UpdateExpression": "SET next_date = :following_date, last_generated_date = :occurrence_date",
+                    **condition,
+                }},
+                {"Put": {
+                    "TableName": table_name,
+                    "Item": dynamodb_row("TICKET", ticket["id"], ticket),
+                    "ConditionExpression": "attribute_not_exists(pk)",
+                }},
+                {"Put": {"TableName": table_name, "Item": dynamodb_row("AUDIT", audit_key, audit)}},
+                *self._recurring_notice_writes(notices or []),
+            ])
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "TransactionCanceledException":
+                raise
+            latest = self.get_recurring_ticket(rule["id"])
+            if not latest or any(latest[key] != rule[key] for key in ("version", "next_date")):
+                return False
+            raise
+        return True
+
+    def _recurring_notice_writes(self, notices: list[dict]) -> list[dict]:
+        return [
+            {"Put": {"TableName": self.table.name, "Item": dynamodb_row(RECURRING_NOTICE, notice["id"], notice)}}
+            for notice in notices
+        ]
+
+    def list_recurring_notices(self) -> list[dict[str, Any]]:
+        return sorted(self._items(RECURRING_NOTICE), key=lambda notice: notice["created_at"])
+
+    def delete_recurring_notice(self, notice_id: str) -> None:
+        self._delete(RECURRING_NOTICE, notice_id)
+
+    def recurring_notice_recipient(self, user_id: str) -> str | None:
+        response = self.table.get_item(Key={"pk": "USER", "sk": user_id}, ProjectionExpression="line_user_id", ConsistentRead=True)
+        return response.get("Item", {}).get("line_user_id")
+
     def get_ticket(self, ticket_id: UUID) -> dict[str, Any] | None:
         row = self._get("TICKET", str(ticket_id))
         if not row or row.get("deleted_at"):
@@ -515,9 +626,23 @@ class DynamoStore:
         after = dynamodb_value(after)
         if before is not None and after is not None and before == after:
             return
+        key, row = self._audit_row(action, target_type, actor_user_id, target_id, before, after, ip_address, user_agent)
+        self._put("AUDIT", key, row)
+
+    @staticmethod
+    def _audit_row(
+        action: str,
+        target_type: str,
+        actor_user_id: UUID | str | None,
+        target_id: UUID | str | None,
+        before: dict[str, Any] | None = None,
+        after: dict[str, Any] | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> tuple[str, dict[str, Any]]:
         audit_id = str(uuid4())
         timestamp = now_iso()
-        self._put("AUDIT", f"{timestamp}#{audit_id}", {
+        return f"{timestamp}#{audit_id}", {
             "id": audit_id,
             "actor_user_id": str(actor_user_id) if actor_user_id else None,
             "action": action,
@@ -528,7 +653,7 @@ class DynamoStore:
             "ip_address": ip_address,
             "user_agent": user_agent,
             "created_at": timestamp,
-        })
+        }
 
     def list_audit_logs(self, limit: int = 100) -> list[dict[str, Any]]:
         users = {row["id"]: row["name"] for row in self.list_users()}

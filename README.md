@@ -8,6 +8,7 @@
 - [画面イメージ](#画面イメージ)
 - [アプリ概要](#アプリ概要)
 - [主な機能](#主な機能)
+- [定期登録](docs/recurring-tickets.md)
 - [AWS構成](#aws構成)
 - [ソフトウェアスタック](#ソフトウェアスタック)
 - [ディレクトリ構成](#ディレクトリ構成)
@@ -58,6 +59,7 @@ Household Ledgerは、同居・家族・パートナー間の立替精算をシ�
 
 - 2ユーザー用ログイン
 - チケットの作成、参照、編集、複製、削除
+- 毎週・毎月・毎月末・毎年の定期登録と、LINEへの登録通知
 - 未精算、精算済み、取り消しのステータス管理
 - 5%刻みの負担比率設定と、支払者・負担比率にもとづく精算額の自動計算
 - ホーム画面での月次精算状況、未精算額、精算済み額の確認
@@ -96,8 +98,9 @@ Household Ledgerは、同居・家族・パートナー間の立替精算をシ�
 | CloudFront | Webアプリの公開URL。S3の静的ファイルを配信します。 |
 | S3 | React/Viteでビルドしたフロントエンドを配置します。バケットは非公開です。 |
 | API Gateway HTTP API | フロントエンドとLINE WebhookからのAPIリクエストをLambdaへ転送します。 |
-| Lambda | FastAPIバックエンドをDockerイメージとして実行します。 |
-| DynamoDB | チケット、設定、履歴、LINEセッションなどのアプリデータを保存します。 |
+| Lambda | FastAPIバックエンドと定期登録処理をDockerイメージとして実行します。 |
+| EventBridge Scheduler | 定期登録のLambdaを1時間ごとに起動します。 |
+| DynamoDB | チケット、定期登録の設定、履歴、LINEセッションなどのアプリデータを保存します。 |
 | AWS Backup | 毎週、稼働中のDynamoDBテーブルを同じリージョンにバックアップし、90日間保持します。 |
 | SSM Parameter Store | 初期パスワード、LINE Channel secret、LINE Channel access tokenをSecureStringで管理します。 |
 | CloudWatch Logs | Lambdaのログを保存します。 |
@@ -369,6 +372,7 @@ npx.cmd cdk deploy --profile household-admin -c sessionSecret="$sessionSecret" -
 | `LineWebhookUrl` | LINE Developersに設定するWebhook URL |
 | `DynamoDbTableName` | アプリが現在使用しているDynamoDBテーブル名 |
 | `BackupVaultName` | DynamoDBの復旧ポイントが入るAWS Backupボールト名 |
+| `RecurringTicketScheduleName` | 定期登録のLambdaを起動するEventBridgeスケジュール名 |
 
 バックアップの取得状況は、デプロイ後に[バックアップと復旧の手順](docs/backup-and-restore.md#導入と初回バックアップ)に沿って確認します。
 
@@ -577,6 +581,7 @@ AWSリソースを定義しています。
 - Lambda用CloudWatch Log Groupを作成
 - SSM Parameter Storeのパラメータ名を定義
 - FastAPIバックエンドをLambda Docker imageとして定義
+- 定期登録とLINE通知を処理するLambdaをEventBridge Schedulerで1時間ごとに起動
 - LambdaへDynamoDB、SSM、BedrockのIAM権限を付与
 - API Gateway HTTP APIを作成
 - S3バケットを作成

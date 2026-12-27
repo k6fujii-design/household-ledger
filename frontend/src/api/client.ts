@@ -7,6 +7,8 @@ import type {
   CalendarMonthSummary,
   Category,
   MonthlySettlement,
+  RecurringTicket,
+  RecurringTicketInput,
   Summary,
   Ticket,
   TicketInput,
@@ -46,6 +48,15 @@ export const api = {
   updateTicket: (id: string, payload: TicketInput) =>
     request<Ticket>(`/api/tickets/${id}`, { method: "PUT", headers: jsonHeaders, body: JSON.stringify(payload) }),
   deleteTicket: (id: string) => request<{ ok: boolean }>(`/api/tickets/${id}`, { method: "DELETE" }),
+  recurringTickets: () => request<RecurringTicket[]>("/api/recurring-tickets"),
+  createRecurringTicket: (payload: RecurringTicketInput, requestId: string) =>
+    request<RecurringTicket>("/api/recurring-tickets", { method: "POST", headers: jsonHeaders, body: JSON.stringify({ ...payload, request_id: requestId }) }),
+  updateRecurringTicket: (id: string, payload: RecurringTicketInput, version: number) =>
+    request<RecurringTicket>(`/api/recurring-tickets/${id}`, { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ ...payload, version }) }),
+  changeRecurringTicketStatus: (id: string, enabled: boolean, version: number) =>
+    request<RecurringTicket>(`/api/recurring-tickets/${id}/status`, { method: "PATCH", headers: jsonHeaders, body: JSON.stringify({ enabled, version }) }),
+  deleteRecurringTicket: (id: string, version: number) =>
+    request<{ ok: boolean }>(`/api/recurring-tickets/${id}?version=${version}`, { method: "DELETE" }),
   summary: (from: string, to: string, statuses = "new,settled", category = "", tagIds: string[] = []) => {
     const params = new URLSearchParams({ from, to, statuses });
     if (tagIds.length) params.set("tag_ids", tagIds.join(","));

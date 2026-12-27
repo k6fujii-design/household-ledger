@@ -1,3 +1,4 @@
+import { Repeat2 } from "lucide-react";
 import type { View } from "../App";
 import { api } from "../api/client";
 import { TicketForm } from "../components/TicketForm";
@@ -26,8 +27,9 @@ export function TicketCreatePage({
 
   return (
     <main className="screen record-screen">
-      <header className="record-head">
+      <header className="record-head entry-page-heading">
         <h1>{draft ? "コピーして新規作成" : "新規チケット"}</h1>
+        <button className="secondary" onClick={() => setView("recurring")}><Repeat2 size={18} />定期登録</button>
       </header>
       <TicketForm users={users} categories={categories} templates={templates} draft={draft} onSubmit={submit} onCancel={() => { onDone(); setView("home"); }} />
     </main>
