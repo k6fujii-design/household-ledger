@@ -680,7 +680,7 @@ def update_ticket_draft_from_editor(
     if category and category not in categories:
         raise ValueError("登録済みのカテゴリから選択してください。")
 
-    ratio_f = int(values.get("ratio_f", "5"))
+    ratio_f = float(values.get("ratio_f", "5"))
     if not 0 <= ratio_f <= 10:
         raise ValueError("負担比率は0から10の範囲で指定してください。")
     payload = TicketCreate(
@@ -760,8 +760,8 @@ def _ticket_payload_from_dict(payload: dict[str, Any]) -> TicketCreate:
         title=payload["title"],
         amount=int(payload["amount"]),
         payer_user_id=UUID(payload["payer_user_id"]),
-        ratio_f=int(payload["ratio_f"]),
-        ratio_o=int(payload["ratio_o"]),
+        ratio_f=payload["ratio_f"],
+        ratio_o=payload["ratio_o"],
         status=payload["status"],
         category=payload.get("category") or "",
         memo=payload.get("memo") or "",
@@ -775,8 +775,8 @@ def _ticket_update_from_dict(payload: dict[str, Any]) -> TicketUpdate:
         title=payload["title"],
         amount=int(payload["amount"]),
         payer_user_id=UUID(payload["payer_user_id"]),
-        ratio_f=int(payload["ratio_f"]),
-        ratio_o=int(payload["ratio_o"]),
+        ratio_f=payload["ratio_f"],
+        ratio_o=payload["ratio_o"],
         status=payload["status"],
         category=payload.get("category") or "",
         memo=payload.get("memo") or "",
@@ -809,7 +809,7 @@ def _format_create_confirmation(
         f"\u91d1\u984d: {_format_yen(payload.amount)}\n"
         f"\u30ab\u30c6\u30b4\u30ea: {payload.category or UNCATEGORIZED}\n"
         f"\u7acb\u66ff: {payer_name}\n"
-        f"\u8ca0\u62c5\u6bd4\u7387: {payload.ratio_f * 10}% / {payload.ratio_o * 10}%\n\n"
+        f"\u8ca0\u62c5\u6bd4\u7387: {payload.ratio_f * 10:g}% / {payload.ratio_o * 10:g}%\n\n"
         + (f"項目を画面で修正:\n{edit_url}\n\n" if edit_url else "")
         + "文字で修正する場合は、変更したい項目だけ送ってください。"
         + _format_trace(trace)

@@ -14,7 +14,7 @@ from app.services.line_agent import (
     get_ticket_draft_editor, update_ticket_draft_from_editor,
 )
 from app.routers.line_webhook import _draft_editor_html
-from app.store import DynamoStore, jsonable
+from app.store import DynamoStore, clean, dynamodb_value
 
 
 class MemoryStore(DynamoStore):
@@ -22,7 +22,7 @@ class MemoryStore(DynamoStore):
         self.rows = {}
 
     def _put(self, kind, item_id, item):
-        row = jsonable(deepcopy(item))
+        row = clean(dynamodb_value(item))
         self.rows[kind, str(item_id)] = row
         return deepcopy(row)
 
@@ -216,16 +216,22 @@ class TagsAndMemoriesTest(unittest.TestCase):
         self.assertIn("min-width: 0; max-width: 100%", page)
         self.assertIn("input[type=date] { appearance: none; -webkit-appearance: none;", page)
         self.assertIn(f'value="{self.tag["id"]}" checked', page)
-        values = {**editor["payload"], "date": "2026-08-02"}
+        values = {**editor["payload"], "date": "2026-08-02", "ratio_f": "6.5"}
         payload, context = update_ticket_draft_from_editor(self.store, token, values)
         self.assertEqual(payload.tag_ids, [UUID(self.tag["id"])])
         self.assertEqual(context["tags"][0]["id"], self.tag["id"])
+        self.assertEqual((payload.ratio_f, payload.ratio_o), (6.5, 3.5))
+        page = _draft_editor_html(token, get_ticket_draft_editor(self.store, token))
+        self.assertIn('step="0.5" value="6.5"', page)
         values["tag_ids"] = [str(uuid4())]
         with self.assertRaises(ValueError):
             update_ticket_draft_from_editor(self.store, token, values)
+        handle_line_text("登録する", "test-line-user", self.user, self.store)
+        ticket = self.store.list_tickets()[0]
+        self.assertEqual((ticket["ratio_f"], ticket["ratio_o"], ticket["share_f"], ticket["share_o"]), (6.5, 3.5, 650, 350))
 
     def test_named_update_search_select_edit_and_confirm(self):
-        wanted = self.store.create_ticket(self.ticket(date="2026-09-19", title="カマス", amount=1000), UUID(self.user["id"]))
+        wanted = self.store.create_ticket(self.ticket(date="2026-09-19", title="カマス", amount=1000, ratio_f=3.5, ratio_o=6.5), UUID(self.user["id"]))
         self.store.create_ticket(self.ticket(date="2026-09-20", title="カマス", amount=2000), UUID(self.user["id"]))
         self.store.create_ticket(self.ticket(date="2026-09-19", title="昼食", amount=3000), UUID(self.user["id"]))
         ai = {"intent": "update_ticket", "target": {"title": "カマス", "date": "2026-09-19"}}
@@ -243,7 +249,7 @@ class TagsAndMemoriesTest(unittest.TestCase):
         with patch("app.services.line_agent._try_bedrock_intent", return_value={"intent": "unknown"}):
             handle_line_text("更新する", "line", self.user, self.store)
         actual = self.store.get_ticket(UUID(wanted["id"]))
-        self.assertEqual((actual["amount"], actual["date"], actual["ratio_f"]), (1800, "2026-09-19", 3))
+        self.assertEqual((actual["amount"], actual["date"], actual["ratio_f"], actual["ratio_o"]), (1800, "2026-09-19", 3.5, 6.5))
 
     def test_policy_without_remember_word_proposes_then_persists(self):
         ai = {"intent": "remember", "memory_content": "回答は簡潔にする"}

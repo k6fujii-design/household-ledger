@@ -11,8 +11,8 @@ class TicketBase(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     amount: int = Field(ge=1)
     payer_user_id: UUID
-    ratio_f: int = Field(ge=0)
-    ratio_o: int = Field(ge=0)
+    ratio_f: float = Field(ge=0, allow_inf_nan=False)
+    ratio_o: float = Field(ge=0, allow_inf_nan=False)
     status: str = "new"
     category: str = ""
     memo: str = ""
@@ -27,7 +27,7 @@ class TicketBase(BaseModel):
 
     @field_validator("ratio_o")
     @classmethod
-    def ratio_not_zero(cls, value: int, info):
+    def ratio_not_zero(cls, value: float, info):
         ratio_f = info.data.get("ratio_f", 0)
         if ratio_f == 0 and value == 0:
             raise ValueError("ratio_f and ratio_o cannot both be zero")
@@ -39,6 +39,8 @@ class TicketCreate(TicketBase):
     def valid_share_total(self):
         if self.ratio_f + self.ratio_o != 10:
             raise ValueError("負担比率の合計は10（100%）にしてください")
+        if not (self.ratio_f * 2).is_integer() or not (self.ratio_o * 2).is_integer():
+            raise ValueError("負担比率は5%刻みで指定してください")
         return self
 
 

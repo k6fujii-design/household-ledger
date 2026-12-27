@@ -41,7 +41,7 @@ def _draft_editor_html(
         + f'> #{html.escape(str(row["name"]))}</label>'
         for row in editor.get("tags", [])
     )
-    ratio_f = int(payload.get("ratio_f") or 0)
+    ratio_f = float(payload.get("ratio_f") or 0)
 
     def option(value: str, label: str, selected: str) -> str:
         selected_attr = " selected" if value == selected else ""
@@ -114,7 +114,7 @@ def _draft_editor_html(
     <fieldset><legend>タグ</legend>{tag_options}</fieldset>
     <label>立替者<select name="payer_user_id" required>{payer_options}</select></label>
     <label>負担比率
-      <input id="ratio" type="range" name="ratio_f" min="0" max="10" step="1" value="{ratio_f}">
+      <input id="ratio" type="range" name="ratio_f" min="0" max="10" step="0.5" value="{ratio_f:g}">
       <span class="ratio"><span id="ratio-f"></span><span id="ratio-o"></span></span>
     </label>
     <label>ステータス<select name="status" required>{status_options}</select></label>
@@ -246,7 +246,7 @@ async def save_ticket_draft_editor(token: str, request: Request, store: DynamoSt
         f"カテゴリ: {payload.category or '未指定'}\n"
         f"タグ: {tag_label(payload.tag_ids, store)}\n"
         f"立替: {payer_name}\n"
-        f"負担比率: {payload.ratio_f * 10}% / {payload.ratio_o * 10}%\n\n"
+        f"負担比率: {payload.ratio_f * 10:g}% / {payload.ratio_o * 10:g}%\n\n"
         "この内容で登録しますか？",
         ["登録する", "やめる"],
     )

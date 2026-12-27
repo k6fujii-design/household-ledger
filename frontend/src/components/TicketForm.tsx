@@ -66,7 +66,10 @@ export function TicketForm({
   const shares = useMemo(() => {
     const amount = Number(form.amount) || 0;
     const total = form.ratio_f + form.ratio_o;
-    const f = total ? Math.round(amount * form.ratio_f / total) : 0;
+    const exactF = total ? amount * form.ratio_f / total : 0;
+    const wholeYen = Math.floor(exactF);
+    // Match Python's round() when the first user's share falls exactly between two yen amounts.
+    const f = exactF - wholeYen === 0.5 ? wholeYen + wholeYen % 2 : Math.round(exactF);
     return { f, o: amount - f };
   }, [form]);
 
@@ -167,15 +170,16 @@ export function TicketForm({
       <div className="ratio-slider-field">
         <span className="label">負担比率</span>
         <div className="ratio-slider-box">
-          <ShareBar users={users} ratioF={form.ratio_f} ratioO={form.ratio_o} />
+          <ShareBar users={users} ratioF={form.ratio_f} ratioO={form.ratio_o} percent />
           <input
             type="range"
             min={0}
             max={10}
-            step={1}
+            step={0.5}
             value={form.ratio_f}
             onChange={(e) => setRatio(e.target.value)}
             aria-label="負担比率"
+            aria-valuetext={`${pair.first} ${form.ratio_f * 10}%、${pair.second} ${form.ratio_o * 10}%`}
           />
         </div>
       </div>

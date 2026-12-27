@@ -44,7 +44,9 @@ def clean(value: Any) -> Any:
     return value
 
 
-def jsonable(value: Any) -> Any:
+def dynamodb_value(value: Any) -> Any:
+    if isinstance(value, float):
+        return Decimal(str(value))
     if isinstance(value, UUID):
         return str(value)
     if isinstance(value, date):
@@ -52,13 +54,13 @@ def jsonable(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, dict):
-        return {k: jsonable(v) for k, v in value.items()}
+        return {k: dynamodb_value(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [jsonable(v) for v in value]
+        return [dynamodb_value(v) for v in value]
     return value
 
 
-def calculate_shares(amount: int, ratio_f: int, ratio_o: int) -> tuple[int, int]:
+def calculate_shares(amount: int, ratio_f: float, ratio_o: float) -> tuple[int, int]:
     total = ratio_f + ratio_o
     if total <= 0:
         raise ValueError("ratio total must be greater than zero")
@@ -102,7 +104,7 @@ class DynamoStore:
         self.table.wait_until_exists()
 
     def _put(self, kind: str, item_id: str, item: dict[str, Any]) -> dict[str, Any]:
-        row = {"pk": kind, "sk": item_id, "entity": kind, **jsonable(item)}
+        row = {"pk": kind, "sk": item_id, "entity": kind, **dynamodb_value(item)}
         self.table.put_item(Item=row)
         return clean(row)
 
@@ -263,7 +265,7 @@ class DynamoStore:
         self._delete(self._memory_partition(user_id, scope), memory_id)
 
     def create_template(self, payload: dict[str, Any]) -> dict[str, Any]:
-        row = {"id": str(uuid4()), **jsonable(payload)}
+        row = {"id": str(uuid4()), **dynamodb_value(payload)}
         return self._put("TEMPLATE", row["id"], row)
 
     def update_template(self, template_id: UUID, payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -271,7 +273,7 @@ class DynamoStore:
         if not row:
             raise KeyError("template")
         before = {key: row.get(key) for key in ["name", "title", "amount", "payer_user_id", "ratio_f", "ratio_o", "status", "category", "memo"]}
-        row.update(jsonable(payload))
+        row.update(dynamodb_value(payload))
         self._put("TEMPLATE", row["id"], row)
         return before, row
 
@@ -291,7 +293,7 @@ class DynamoStore:
 
     def update_monthly_settlement(self, period_key: str, payload: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         before = self.get_monthly_settlement(period_key)
-        row = {"period_key": period_key, **jsonable(payload)}
+        row = {"period_key": period_key, **dynamodb_value(payload)}
         self._put("MONTHLY", period_key, row)
         return before, row
 
@@ -509,8 +511,8 @@ class DynamoStore:
         ip_address: str | None = None,
         user_agent: str | None = None,
     ) -> None:
-        before = jsonable(before)
-        after = jsonable(after)
+        before = dynamodb_value(before)
+        after = dynamodb_value(after)
         if before is not None and after is not None and before == after:
             return
         audit_id = str(uuid4())
